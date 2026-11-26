@@ -8,7 +8,7 @@ public:
 
 	static QImage adjustBrightnessRows(const QImage& source, int offset);
 
-	static QImage adjustBrightnessParallel(const QImage& source, int offset);
+	static QImage adjustBrightnessParallel(const QImage& source, int offset, int threads);
 
 	static bool isEqual(const QImage& source);
 };

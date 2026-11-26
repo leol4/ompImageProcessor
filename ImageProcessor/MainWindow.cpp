@@ -1,8 +1,7 @@
 #include "MainWindow.h"
 #include "ImageProcessor.h"
+#include "Benchmark.h"
 
-#include <QtCore/QFileInfo>
-#include <QtCore/QSaveFile>
 #include <QtGui/QImageReader>
 #include <QtGui/QImageWriter>
 #include <QtGui/QKeySequence>
@@ -16,6 +15,11 @@
 #include <QtWidgets/QStatusBar>
 #include <QtWidgets/QVBoxLayout>
 #include <QtCore/QDir>
+#include <QtCore/QFile>
+#include <QtCore/QTextStream>
+#include <QtCore/QFileInfo>
+#include <QtCore/QSaveFile>
+#include <omp.h>
 
 #include <utility>
 
@@ -126,6 +130,28 @@ void MainWindow::openImage()
 	} else {
 		statusBar()->showMessage(tr("Методы обработки изображения дают разные результаты"));
 	}
+
+
+	double threads[] = { 1, 4, 8, 12, 14, 16 };
+	int repeats = 50, offset = 50;
+	double times[] = {
+		Benchmark::measureBrightness(original, offset, false, repeats),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[1]),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[2]),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[3]),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[4]),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[5])
+	};
+	int timesCount = sizeof(times) / sizeof(times[0]);
+	QFile log("benchmark.log");
+	if (log.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+		QTextStream out(&log);
+		out << "Benchmark results for image size " << original.height() << "x" << original.width() << "\n"
+			<< "Repeats: " << repeats << ", offset: " << offset << Qt::endl;
+		for (int i = 0; i < timesCount; i++) {
+			out << "Threads: " << threads[i] << ", Time: " << times[i] << " ms\n";
+		}
+	}
 	*/
 }
 
@@ -153,6 +179,6 @@ void MainWindow::onBrightnessChanged(int value)
 {
 	brightnessValue->setText(QString::number(value));
 	if (original.isNull()) return;
-	QImage image = ImageProcessor::adjustBrightnessParallel(original, value);
+	QImage image = ImageProcessor::adjustBrightnessParallel(original, value, omp_get_num_threads() - 2);
 	preview->setImage(image);
 }
