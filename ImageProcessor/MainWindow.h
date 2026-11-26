@@ -34,9 +34,12 @@ private:
     void saveCopy();
     void onBrightnessChanged(int value);
 	void startBenchmark();
+    void toGraySpectrum();
 
     ImagePreview* preview;
-    QPushButton* saveButton, * benchmarkButton;
+    QPushButton * saveButton, 
+                * benchmarkButton,
+                * inGrayShades;
     QString sourcePath;
     QSlider* brightnessSlider;
     QLabel* brightnessValue;

@@ -77,8 +77,13 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	connect(saveButton, &QPushButton::clicked, this, &MainWindow::saveCopy);
 	saveButton->setEnabled(false);
 
+	inGrayShades = new QPushButton(tr("Преобразовать в чернобелое фото"), central);
+	connect(inGrayShades, &QPushButton::clicked, this, &MainWindow::toGraySpectrum);
+	inGrayShades->setEnabled(false);
+
 	buttons->addWidget(openButton);
 	buttons->addWidget(benchmarkButton);
+	buttons->addWidget(inGrayShades);
 	buttons->addWidget(saveButton);
 	buttons->addStretch();
     layout->addLayout(buttons);
@@ -129,6 +134,8 @@ void MainWindow::openImage()
 	brightnessValue->setText("0");
 
 	benchmarkButton->setEnabled(true);
+
+	inGrayShades->setEnabled(true);
 
 	preview->setImage(image);
 }
@@ -201,4 +208,8 @@ void MainWindow::startBenchmark()
 	}
 
 	QMessageBox::information(this, tr("Бенчмарк завершен"), tr("Файл успешно сохранён по пути:\n") + QFileInfo(log).absoluteFilePath());
+}
+
+void MainWindow::toGraySpectrum() {
+	preview->setImage(ImageProcessor::inGrayShadesParallel(original, omp_get_num_threads() - 2));
 }
