@@ -69,11 +69,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	auto* openButton = new QPushButton(tr("Открыть PNG"), central);
 	connect(openButton, &QPushButton::clicked, this, &MainWindow::openImage);
 
+	benchmarkButton = new QPushButton(tr("Бенчмарк"), central);
+	connect(benchmarkButton, &QPushButton::clicked, this, &MainWindow::startBenchmark);
+	benchmarkButton->setEnabled(false);
+
 	saveButton = new QPushButton(tr("Сохранить копию"), central);
 	connect(saveButton, &QPushButton::clicked, this, &MainWindow::saveCopy);
 	saveButton->setEnabled(false);
 
 	buttons->addWidget(openButton);
+	buttons->addWidget(benchmarkButton);
 	buttons->addWidget(saveButton);
 	buttons->addStretch();
     layout->addLayout(buttons);
@@ -122,37 +127,10 @@ void MainWindow::openImage()
 	brightnessSlider->setEnabled(true);
 	brightnessSlider->setValue(0);
 	brightnessValue->setText("0");
+
+	benchmarkButton->setEnabled(true);
+
 	preview->setImage(image);
-
-	/*
-	if(ImageProcessor::isEqual(image)) {
-		statusBar()->showMessage(tr("Методы обработки изображения дают одинаковый результат"));
-	} else {
-		statusBar()->showMessage(tr("Методы обработки изображения дают разные результаты"));
-	}
-
-
-	double threads[] = { 1, 4, 8, 12, 14, 16 };
-	int repeats = 50, offset = 50;
-	double times[] = {
-		Benchmark::measureBrightness(original, offset, false, repeats),
-		Benchmark::measureBrightness(original, offset, true, repeats, threads[1]),
-		Benchmark::measureBrightness(original, offset, true, repeats, threads[2]),
-		Benchmark::measureBrightness(original, offset, true, repeats, threads[3]),
-		Benchmark::measureBrightness(original, offset, true, repeats, threads[4]),
-		Benchmark::measureBrightness(original, offset, true, repeats, threads[5])
-	};
-	int timesCount = sizeof(times) / sizeof(times[0]);
-	QFile log("benchmark.log");
-	if (log.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
-		QTextStream out(&log);
-		out << "Benchmark results for image size " << original.height() << "x" << original.width() << "\n"
-			<< "Repeats: " << repeats << ", offset: " << offset << Qt::endl;
-		for (int i = 0; i < timesCount; i++) {
-			out << "Threads: " << threads[i] << ", Time: " << times[i] << " ms\n";
-		}
-	}
-	*/
 }
 
 void MainWindow::saveCopy()
@@ -181,4 +159,46 @@ void MainWindow::onBrightnessChanged(int value)
 	if (original.isNull()) return;
 	QImage image = ImageProcessor::adjustBrightnessParallel(original, value, omp_get_num_threads() - 2);
 	preview->setImage(image);
+}
+
+void MainWindow::startBenchmark()
+{
+	if (original.isNull()) return;
+
+	double threads[] = { 1, 4, 8, 12, 14, 16 };
+	int repeats = 16, offset = 50;
+	double times[] = {
+		Benchmark::measureBrightness(original, offset, false, repeats),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[1]),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[2]),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[3]),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[4]),
+		Benchmark::measureBrightness(original, offset, true, repeats, threads[5])
+	};
+	int timesCount = sizeof(times) / sizeof(times[0]);
+	QFile log("benchmark.log");
+
+#ifdef _DEBUG
+	QString config = "Debug";
+#else
+	QString config = "Release";
+#endif
+
+#ifdef _WIN64
+	QString arch = "x64";
+#else
+	QString arch = "x86";
+#endif
+
+	if (log.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+		QTextStream out(&log);
+		out << "Build: " << config << ", Architecture: " << arch << "\n"
+			<< "Benchmark results for image size " << original.width() << "x" << original.height() << "\n"
+			<< "Repeats: " << repeats << ", offset: " << offset << Qt::endl;
+		for (int i = 0; i < timesCount; i++) {
+			out << "Threads: " << threads[i] << ", Time: " << times[i] << " ms\n";
+		}
+	}
+
+	QMessageBox::information(this, tr("Бенчмарк завершен"), tr("Файл успешно сохранён по пути:\n") + QFileInfo(log).absoluteFilePath());
 }

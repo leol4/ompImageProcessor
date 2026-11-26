@@ -33,9 +33,10 @@ private:
     void openImage();
     void saveCopy();
     void onBrightnessChanged(int value);
+	void startBenchmark();
 
     ImagePreview* preview;
-    QPushButton* saveButton;
+    QPushButton* saveButton, * benchmarkButton;
     QString sourcePath;
     QSlider* brightnessSlider;
     QLabel* brightnessValue;
