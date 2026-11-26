@@ -3,6 +3,8 @@
 #include <QtWidgets/QMainWindow>
 #include <QtGui/QImage>
 
+class QSlider;
+class QLabel;
 
 class ImagePreview : public QWidget
 {
@@ -30,8 +32,12 @@ public:
 private:
     void openImage();
     void saveCopy();
+    void onBrightnessChanged(int value);
 
     ImagePreview* preview;
     QPushButton* saveButton;
     QString sourcePath;
+    QSlider* brightnessSlider;
+    QLabel* brightnessValue;
+    QImage original;
 };

@@ -1,3 +1,14 @@
 #pragma once
+#include <QtGui/QImage>
 
-// Sequential and OpenMP image processing algorithms.
+class ImageProcessor
+{
+public:
+	static QImage adjustBrightness(const QImage& source, int offset);
+
+	static QImage adjustBrightnessRows(const QImage& source, int offset);
+
+	static QImage adjustBrightnessParallel(const QImage& source, int offset);
+
+	static bool isEqual(const QImage& source);
+};

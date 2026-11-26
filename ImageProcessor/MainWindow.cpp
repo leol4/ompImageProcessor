@@ -1,4 +1,5 @@
 #include "MainWindow.h"
+#include "ImageProcessor.h"
 
 #include <QtCore/QFileInfo>
 #include <QtCore/QSaveFile>
@@ -6,12 +7,15 @@
 #include <QtGui/QImageWriter>
 #include <QtGui/QKeySequence>
 #include <QtGui/QPainter>
+#include <QtWidgets/QSlider>
+#include <QtWidgets/QLabel>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QStatusBar>
 #include <QtWidgets/QVBoxLayout>
+#include <QtCore/QDir>
 
 #include <utility>
 
@@ -56,6 +60,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     auto* central = new QWidget(this);
 	auto* layout = new QVBoxLayout(central);
 	auto* buttons = new QHBoxLayout();
+	auto* brightnessRow = new QHBoxLayout();
 
 	auto* openButton = new QPushButton(tr("Открыть PNG"), central);
 	connect(openButton, &QPushButton::clicked, this, &MainWindow::openImage);
@@ -69,11 +74,24 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	buttons->addStretch();
     layout->addLayout(buttons);
 
+	brightnessSlider = new QSlider(Qt::Horizontal, central);
+	brightnessSlider->setRange(-255, 255);
+	brightnessSlider->setValue(0);
+	brightnessSlider->setSingleStep(1);
+	brightnessSlider->setEnabled(false);
+
+	brightnessValue = new QLabel("0", central);
+	connect(brightnessSlider, &QSlider::valueChanged, this, &MainWindow::onBrightnessChanged);
+
+	brightnessRow->addWidget(new QLabel(tr("Яркость:"), central));
+	brightnessRow->addWidget(brightnessSlider);
+	brightnessRow->addWidget(brightnessValue);
+	layout->addLayout(brightnessRow);
+
     preview = new ImagePreview(central);
 	layout->addWidget(preview, 1);
 
     setCentralWidget(central);
-
 }
 
 void MainWindow::openImage()
@@ -95,7 +113,20 @@ void MainWindow::openImage()
 
 	sourcePath = std::move(newPath);
 
+	original = image;
+
+	brightnessSlider->setEnabled(true);
+	brightnessSlider->setValue(0);
+	brightnessValue->setText("0");
 	preview->setImage(image);
+
+	/*
+	if(ImageProcessor::isEqual(image)) {
+		statusBar()->showMessage(tr("Методы обработки изображения дают одинаковый результат"));
+	} else {
+		statusBar()->showMessage(tr("Методы обработки изображения дают разные результаты"));
+	}
+	*/
 }
 
 void MainWindow::saveCopy()
@@ -110,7 +141,18 @@ void MainWindow::saveCopy()
 
 	QString newPath = QFileDialog::getSaveFileName(this, tr("Сохранить копию"), startPath);
 
-	if (newPath.isEmpty()) return;
+	if (newPath.isEmpty() || QFileInfo(newPath).canonicalFilePath() == QFileInfo(sourcePath).canonicalFilePath())
+		return;
 
-	image.save(newPath, "png");
+	if (!image.save(newPath, "png")) {
+		QMessageBox::warning(this, tr("Ошибка при сохранении файла"), tr("Не удалось сохранить файл %1").arg(newPath));
+	};
+}
+
+void MainWindow::onBrightnessChanged(int value)
+{
+	brightnessValue->setText(QString::number(value));
+	if (original.isNull()) return;
+	QImage image = ImageProcessor::adjustBrightnessParallel(original, value);
+	preview->setImage(image);
 }
