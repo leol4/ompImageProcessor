@@ -25,8 +25,27 @@ void ImagePreview::paintEvent(QPaintEvent* event){
     QPainter painter(this);
 
     painter.fillRect(rect(), palette().brush(QPalette::Base));
-    painter.drawText(rect(), Qt::AlignCenter, tr("Откройте PNG"));
+	if (image.isNull()) {
+		painter.drawText(rect(), Qt::AlignCenter, tr("Откройте PNG"));
+		return;
+	}
+
+	QRect available = rect().adjusted(12, 12, -12, -12);
+	QSize imgSize = image.size().scaled(available.size(), Qt::KeepAspectRatio);
+	QRect target(QPoint(available.x() + (available.width() - imgSize.width())/2, 
+		available.y() + (available.height() - imgSize.height())/2), imgSize);
+
+	painter.setRenderHint(QPainter::SmoothPixmapTransform);
+	painter.drawImage(target, image);
 }
+
+void ImagePreview::setImage(const QImage& image)
+{
+	this->image = image;
+	update();
+}
+
+const QImage& ImagePreview::getImage() const { return image; }
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
@@ -42,7 +61,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	connect(openButton, &QPushButton::clicked, this, &MainWindow::openImage);
 
 	saveButton = new QPushButton(tr("Сохранить копию"), central);
-
+	connect(saveButton, &QPushButton::clicked, this, &MainWindow::saveCopy);
 	saveButton->setEnabled(false);
 
 	buttons->addWidget(openButton);
@@ -50,8 +69,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	buttons->addStretch();
     layout->addLayout(buttons);
 
-    preview_ = new ImagePreview(central);
-	layout->addWidget(preview_, 1);
+    preview = new ImagePreview(central);
+	layout->addWidget(preview, 1);
 
     setCentralWidget(central);
 
@@ -59,5 +78,39 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
 void MainWindow::openImage()
 {
-	QMessageBox::information(this, tr("Открыть PNG"), tr("Кнопка была нажата"));
+	QString newPath = QFileDialog::getOpenFileName(this, tr("Открыть изображение"), QString(), tr("*.png"));
+
+	if(newPath.isEmpty()) return;
+
+	QImageReader reader(newPath, "png");
+
+	QImage image = reader.read();
+
+	if (image.isNull()) {
+		QMessageBox::warning(this, tr("Ошибка при открытии файла"), reader.errorString());
+		return;
+	}
+
+	saveButton->setEnabled(true);
+
+	sourcePath = std::move(newPath);
+
+	preview->setImage(image);
+}
+
+void MainWindow::saveCopy()
+{
+	QImage image = preview->getImage();
+
+	if (image.isNull()) return;
+
+	QFileInfo info(sourcePath);
+
+	QString startPath = info.absoluteDir().filePath(info.completeBaseName() + "_copy." + info.suffix());
+
+	QString newPath = QFileDialog::getSaveFileName(this, tr("Сохранить копию"), startPath);
+
+	if (newPath.isEmpty()) return;
+
+	image.save(newPath, "png");
 }
