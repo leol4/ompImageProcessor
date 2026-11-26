@@ -1,0 +1,33 @@
+# Only ImageProcessor and its solution belong to this repository.
+/*
+!/.gitignore
+!/ImageProcessor.sln
+!/ImageProcessor/
+
+# Visual Studio local settings
+.vs/
+*.user
+*.suo
+*.VC.db
+*.VC.db-shm
+*.VC.db-wal
+
+# Build output (at any depth)
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+Win32/
+[Bb]in/
+[Oo]bj/
+*.obj
+*.pdb
+*.ilk
+*.tlog/
+*.exe
+*.dll
+*.lib
+*.exp
+
+# Local logs
+*.log
