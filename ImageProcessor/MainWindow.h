@@ -24,6 +24,13 @@ private:
 
 class QPushButton;
 
+struct ProjectSettings
+{
+    bool grayEnabled = false;
+    int brightnessOffset = 0;
+    int threads = 1;
+};
+
 class MainWindow : public QMainWindow
 {
 public:
@@ -33,15 +40,21 @@ private:
     void openImage();
     void saveCopy();
     void onBrightnessChanged(int value);
+    void onThreadsChanged(int value);
 	void startBenchmark();
     void toGraySpectrum();
+
+    void Update();
 
     ImagePreview* preview;
     QPushButton * saveButton, 
                 * benchmarkButton,
                 * inGrayShades;
     QString sourcePath;
-    QSlider* brightnessSlider;
-    QLabel* brightnessValue;
+    QSlider * brightnessSlider,
+            * threadsSlider;
+    QLabel * brightnessValue,
+           * threadsValue;
     QImage original;
+	ProjectSettings settings;
 };

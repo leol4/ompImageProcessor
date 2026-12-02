@@ -1,8 +1,8 @@
 #include "ImageProcessor.h"
 #include <QtGui/QColor>
 #include <omp.h>
-QImage ImageProcessor::adjustBrightnessRows(const QImage& source, int offset)
-{
+
+QImage ImageProcessor::adjustBrightnessRows(const QImage& source, int offset){
 	QImage result = source.convertToFormat(QImage::Format_ARGB32);
 	auto* data = result.bits();
 	const auto stride = result.bytesPerLine();
@@ -21,8 +21,8 @@ QImage ImageProcessor::adjustBrightnessRows(const QImage& source, int offset)
 	return result;
 }
 
-QImage ImageProcessor::adjustBrightnessParallel(const QImage& source, int offset, int threads = 2) {
-	if (threads <= 0) threads = 2;
+QImage ImageProcessor::adjustBrightnessParallel(const QImage& source, int offset, int threads = 1) {
+	if (threads <= 0) threads = 1;
 	QImage result = source.convertToFormat(QImage::Format_ARGB32);
 	auto* data = result.bits();
 	const auto stride = result.bytesPerLine();
@@ -62,8 +62,8 @@ QImage ImageProcessor::inGrayShades(const QImage& source) {
 	return result;
 }
 
-QImage ImageProcessor::inGrayShadesParallel(const QImage& source, int threads = 2) {
-	if (threads <= 0) threads = 2;
+QImage ImageProcessor::inGrayShadesParallel(const QImage& source, int threads = 1) {
+	if (threads <= 0) threads = 1;
 	QImage result = source.convertToFormat(QImage::Format_ARGB32);
 	auto* data = result.bits();
 	const auto stride = result.bytesPerLine();

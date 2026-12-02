@@ -20,7 +20,7 @@
 #include <QtCore/QFileInfo>
 #include <QtCore/QSaveFile>
 #include <omp.h>
-
+#include <algorithm>
 #include <utility>
 
 ImagePreview::ImagePreview(QWidget* parent) : QWidget(parent)
@@ -64,7 +64,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
     auto* central = new QWidget(this);
 	auto* layout = new QVBoxLayout(central);
 	auto* buttons = new QHBoxLayout();
-	auto* brightnessRow = new QHBoxLayout();
+	auto* slidersRow = new QHBoxLayout();
 
 	auto* openButton = new QPushButton(tr("Открыть PNG"), central);
 	connect(openButton, &QPushButton::clicked, this, &MainWindow::openImage);
@@ -77,9 +77,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	connect(saveButton, &QPushButton::clicked, this, &MainWindow::saveCopy);
 	saveButton->setEnabled(false);
 
-	inGrayShades = new QPushButton(tr("Преобразовать в чернобелое фото"), central);
+	inGrayShades = new QPushButton(tr("Режим Ч/Б"), central);
 	connect(inGrayShades, &QPushButton::clicked, this, &MainWindow::toGraySpectrum);
 	inGrayShades->setEnabled(false);
+	inGrayShades->setCheckable(true);
 
 	buttons->addWidget(openButton);
 	buttons->addWidget(benchmarkButton);
@@ -97,15 +98,31 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	brightnessValue = new QLabel("0", central);
 	connect(brightnessSlider, &QSlider::valueChanged, this, &MainWindow::onBrightnessChanged);
 
-	brightnessRow->addWidget(new QLabel(tr("Яркость:"), central));
-	brightnessRow->addWidget(brightnessSlider);
-	brightnessRow->addWidget(brightnessValue);
-	layout->addLayout(brightnessRow);
+	threadsSlider = new QSlider(Qt::Horizontal, central);
+	threadsSlider->setRange(1, std::max(1, omp_get_max_threads() - 1));
+	threadsSlider->setValue(1);
+	threadsSlider->setSingleStep(1);
+
+	threadsValue = new QLabel("1", central);
+	connect(threadsSlider, &QSlider::valueChanged, this, &MainWindow::onThreadsChanged);
+
+	slidersRow->addWidget(new QLabel(tr("Яркость:"), central));
+	slidersRow->addWidget(brightnessSlider);
+	slidersRow->addWidget(brightnessValue);
+	slidersRow->addSpacing(24);
+	slidersRow->addWidget(new QLabel(tr("Потоки:"), central));
+	slidersRow->addWidget(threadsSlider);
+	slidersRow->addWidget(threadsValue);
+	layout->addLayout(slidersRow);
 
     preview = new ImagePreview(central);
 	layout->addWidget(preview, 1);
 
     setCentralWidget(central);
+
+	settings.grayEnabled = false;
+	settings.brightnessOffset = 0;
+	settings.threads = 1;
 }
 
 void MainWindow::openImage()
@@ -129,13 +146,23 @@ void MainWindow::openImage()
 
 	original = image;
 
-	brightnessSlider->setEnabled(true);
-	brightnessSlider->setValue(0);
-	brightnessValue->setText("0");
+	if (!brightnessSlider->isEnabled()) {
+		brightnessSlider->setEnabled(true);
+		benchmarkButton->setEnabled(true);
+		inGrayShades->setEnabled(true);
+	}
 
-	benchmarkButton->setEnabled(true);
+	{
+		const QSignalBlocker brightnessBlocker(brightnessSlider);
+		const QSignalBlocker grayBlocker(inGrayShades);
 
-	inGrayShades->setEnabled(true);
+		brightnessSlider->setValue(0);
+		brightnessValue->setText("0");
+		inGrayShades->setChecked(false);
+	}
+
+	settings.brightnessOffset = 0;
+	settings.grayEnabled = false;
 
 	preview->setImage(image);
 }
@@ -163,16 +190,21 @@ void MainWindow::saveCopy()
 void MainWindow::onBrightnessChanged(int value)
 {
 	brightnessValue->setText(QString::number(value));
-	if (original.isNull()) return;
-	QImage image = ImageProcessor::adjustBrightnessParallel(original, value, omp_get_num_threads() - 2);
-	preview->setImage(image);
+	settings.brightnessOffset = value;
+	Update();
+}
+
+void MainWindow::onThreadsChanged(int value)
+{
+	threadsValue->setText(QString::number(value));
+	settings.threads = value;
 }
 
 void MainWindow::startBenchmark()
 {
 	if (original.isNull()) return;
 
-	double threads[] = { 1, 4, 8, 12, 14, 16 };
+	int threads[] = { 1, 4, 8, 12, 14, 16 };
 	int repeats = 16, offset = 50;
 	double times[] = {
 		Benchmark::measureBrightness(original, offset, false, repeats),
@@ -211,5 +243,28 @@ void MainWindow::startBenchmark()
 }
 
 void MainWindow::toGraySpectrum() {
-	preview->setImage(ImageProcessor::inGrayShadesParallel(original, omp_get_num_threads() - 2));
+	settings.grayEnabled = inGrayShades->isChecked();
+	Update();
+}
+
+void MainWindow::Update() {
+	if (original.isNull()) return;
+	QImage image = original;
+	if (settings.threads != 1) {
+		if (settings.brightnessOffset != 0) {
+			image = ImageProcessor::adjustBrightnessParallel(image, settings.brightnessOffset, settings.threads);
+		}
+		if (settings.grayEnabled) {
+			image = ImageProcessor::inGrayShadesParallel(image, settings.threads);
+		}
+	} 
+	else {
+		if (settings.brightnessOffset != 0) {
+			image = ImageProcessor::adjustBrightnessRows(image, settings.brightnessOffset);
+		}
+		if (settings.grayEnabled) {
+			image = ImageProcessor::inGrayShades(image);
+		}
+	}
+	preview->setImage(image);
 }
