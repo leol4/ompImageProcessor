@@ -6,6 +6,20 @@
 class QSlider;
 class QLabel;
 
+class HistogramWidget : public QWidget
+{
+public:
+    explicit HistogramWidget(QWidget* parent = nullptr);
+
+    void setHistogram(const std::array<std::uint32_t, 256>& histogram);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    std::array<std::uint32_t, 256> histogram = {};
+};
+
 class ImagePreview : public QWidget
 {
 public:
@@ -27,6 +41,7 @@ class QPushButton;
 struct ProjectSettings
 {
     bool grayEnabled = false;
+    bool brightnessChanged = false;
     int brightnessOffset = 0;
     int threads = 1;
 };
@@ -44,9 +59,13 @@ private:
 	void startBenchmark();
     void toGraySpectrum();
 
-    void Update();
+	void test();
+
+    void ApplyChanges();
 
     ImagePreview* preview;
+    HistogramWidget* histogramWidget;
+
     QPushButton * saveButton, 
                 * benchmarkButton,
                 * inGrayShades;

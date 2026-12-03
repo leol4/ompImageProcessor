@@ -1,5 +1,7 @@
 #pragma once
 #include <QtGui/QImage>
+#include <array>
+#include <cstdint>
 
 class ImageProcessor
 {
@@ -11,4 +13,8 @@ public:
 	static QImage inGrayShades(const QImage& source);
 
 	static QImage inGrayShadesParallel(const QImage& source, int threads);
+
+	static std::array<std::uint32_t, 256> calculateHistogramm(const QImage& source);
+
+	static std::array<std::uint32_t, 256> calculateHistogrammParallel(const QImage& source, int threads);
 };

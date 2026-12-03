@@ -22,6 +22,50 @@
 #include <omp.h>
 #include <algorithm>
 #include <utility>
+#include <vector>
+#include <numeric>
+
+void MainWindow::test() {
+	std::array<std::uint32_t, 256> histogram = ImageProcessor::calculateHistogramm(original);
+	std::array<std::uint32_t, 256> histogramPar = ImageProcessor::calculateHistogrammParallel(original, settings.threads);
+	unsigned long long sum = std::accumulate(histogram.begin(), histogram.end(), 0ULL);
+	unsigned long long sumPar = std::accumulate(histogramPar.begin(), histogramPar.end(), 0ULL);
+	unsigned long long pixels = static_cast<unsigned long long>(original.width()) * static_cast<unsigned long long>(original.height());
+	QMessageBox::information(this, tr("Гистограмма"), tr("Сумма гистограмм: %1 и %2, кол-во пикселей в картине: %3")
+		.arg(sum).arg(sumPar).arg(pixels));
+}
+
+HistogramWidget::HistogramWidget(QWidget* parent) : QWidget(parent)
+{
+	setMinimumHeight(150);
+	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+}
+
+void HistogramWidget::setHistogram(const std::array<std::uint32_t, 256>& histogram)
+{
+	this->histogram = histogram;
+	update();
+}
+
+void HistogramWidget::paintEvent(QPaintEvent* event){
+	QPainter painter(this);
+	painter.fillRect(rect(), palette().brush(QPalette::Base)); 
+	
+	std::uint32_t maxValue = *std::max_element(histogram.begin(), histogram.end());
+
+	if (maxValue == 0) {
+		painter.drawText(rect(), Qt::AlignCenter, tr("Гистограмма пуста"));
+		return;
+	}
+
+	QRect available = rect().adjusted(12, 12, -12, -12);
+	int barWidth = available.width() / 256;
+	for (int i = 0; i < 256; i++) {
+		int barHeight = static_cast<int>(static_cast<double>(histogram[i] * available.height()) / static_cast<double>(maxValue) + 0.49);
+		QRect barRect(available.x() + i * barWidth, available.y() + (available.height() - barHeight), barWidth, barHeight);
+		painter.fillRect(barRect, Qt::gray);
+	}
+}
 
 ImagePreview::ImagePreview(QWidget* parent) : QWidget(parent)
 {
@@ -82,10 +126,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	inGrayShades->setEnabled(false);
 	inGrayShades->setCheckable(true);
 
+	auto* testButton = new QPushButton(tr("Тест"), central);
+	connect(testButton, &QPushButton::clicked, this, &MainWindow::test);
+
 	buttons->addWidget(openButton);
 	buttons->addWidget(benchmarkButton);
 	buttons->addWidget(inGrayShades);
 	buttons->addWidget(saveButton);
+	buttons->addWidget(testButton);
 	buttons->addStretch();
     layout->addLayout(buttons);
 
@@ -117,8 +165,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 
     preview = new ImagePreview(central);
 	layout->addWidget(preview, 1);
-
     setCentralWidget(central);
+
+	histogramWidget = new HistogramWidget(central);
+	layout->addWidget(histogramWidget);
 
 	settings.grayEnabled = false;
 	settings.brightnessOffset = 0;
@@ -165,6 +215,7 @@ void MainWindow::openImage()
 	settings.grayEnabled = false;
 
 	preview->setImage(image);
+	histogramWidget->setHistogram(ImageProcessor::calculateHistogramm(image));
 }
 
 void MainWindow::saveCopy()
@@ -191,7 +242,8 @@ void MainWindow::onBrightnessChanged(int value)
 {
 	brightnessValue->setText(QString::number(value));
 	settings.brightnessOffset = value;
-	Update();
+	settings.brightnessChanged = true;
+	ApplyChanges();
 }
 
 void MainWindow::onThreadsChanged(int value)
@@ -244,14 +296,14 @@ void MainWindow::startBenchmark()
 
 void MainWindow::toGraySpectrum() {
 	settings.grayEnabled = inGrayShades->isChecked();
-	Update();
+	ApplyChanges();
 }
 
-void MainWindow::Update() {
+void MainWindow::ApplyChanges() {
 	if (original.isNull()) return;
 	QImage image = original;
 	if (settings.threads != 1) {
-		if (settings.brightnessOffset != 0) {
+		if (settings.brightnessChanged) {
 			image = ImageProcessor::adjustBrightnessParallel(image, settings.brightnessOffset, settings.threads);
 		}
 		if (settings.grayEnabled) {
@@ -259,12 +311,14 @@ void MainWindow::Update() {
 		}
 	} 
 	else {
-		if (settings.brightnessOffset != 0) {
+		if (settings.brightnessChanged) {
 			image = ImageProcessor::adjustBrightnessRows(image, settings.brightnessOffset);
 		}
 		if (settings.grayEnabled) {
 			image = ImageProcessor::inGrayShades(image);
 		}
 	}
+	settings.brightnessChanged = false;
 	preview->setImage(image);
+	histogramWidget->setHistogram(ImageProcessor::calculateHistogramm(image));
 }
