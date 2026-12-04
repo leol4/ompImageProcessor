@@ -40,8 +40,9 @@ class QPushButton;
 
 struct ProjectSettings
 {
+	bool blurEnabled = false;
+    int blurRadius = 5;
     bool grayEnabled = false;
-    bool brightnessChanged = false;
     int brightnessOffset = 0;
     int threads = 1;
 };
@@ -58,6 +59,7 @@ private:
     void onThreadsChanged(int value);
 	void startBenchmark();
     void toGraySpectrum();
+	void blurImage();
 
 	void test();
 
@@ -68,7 +70,8 @@ private:
 
     QPushButton * saveButton, 
                 * benchmarkButton,
-                * inGrayShades;
+                * inGrayShades,
+                * blurButton;
     QString sourcePath;
     QSlider * brightnessSlider,
             * threadsSlider;

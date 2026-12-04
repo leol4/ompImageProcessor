@@ -2,6 +2,8 @@
 #include <QtGui/QColor>
 #include <omp.h>
 #include <vector>
+#include <algorithm>
+#include <cstdint>
 
 QImage ImageProcessor::adjustBrightnessRows(const QImage& source, int offset){
 	QImage result = source.convertToFormat(QImage::Format_ARGB32);
@@ -82,6 +84,77 @@ QImage ImageProcessor::inGrayShadesParallel(const QImage& source, int threads = 
 			row[x] = qRgba(gray, gray, gray, a);
 		}
 	}
+	return result;
+}
+
+QImage ImageProcessor::blurImage(const QImage& source, int radius) {
+	if (radius <= 0) return source;
+	QImage result = source.convertToFormat(QImage::Format_ARGB32);
+	auto* data = result.bits();
+	const auto stride = result.bytesPerLine();
+	const int width = result.width();
+	const int height = result.height();
+	std::vector<QRgb> buffer(width * height);
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			int rSum = 0, gSum = 0, bSum = 0, aSum = 0, 
+				count = (1 + radius * 2) * (1 + radius * 2);
+			for (int dy = -radius; dy <= radius; dy++) {
+				int ny = y + dy;
+				if (ny < 0) ny = 0;
+				if (ny >= height) ny = height - 1;
+				auto* row = reinterpret_cast<QRgb*>(data + qsizetype(ny) * stride);
+				for (int dx = -radius; dx <= radius; dx++) {
+					int nx = x + dx;
+					if (nx < 0) nx = 0;
+					if (nx >= width) nx = width - 1;
+					rSum += qRed(row[nx]);
+					gSum += qGreen(row[nx]);
+					bSum += qBlue(row[nx]);
+					aSum += qAlpha(row[nx]);
+				}
+			}
+			buffer[y * width + x] = qRgba(rSum / count, gSum / count, bSum / count, aSum / count);
+		}
+	}
+	memcpy(data, buffer.data(), buffer.size() * sizeof(QRgb));
+	return result;
+}
+
+QImage ImageProcessor::blurImageParallel(const QImage& source, int radius, int threads) {
+	if (radius <= 0) return source;
+	if (threads <= 0) threads = 1;
+	QImage result = source.convertToFormat(QImage::Format_ARGB32);
+	auto* data = result.constBits();
+	const auto stride = result.bytesPerLine();
+	const int width = result.width();
+	const int height = result.height();
+	std::vector<QRgb> buffer(width * height);
+#pragma omp parallel for schedule(static) num_threads(threads) shared(buffer)
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			int rSum = 0, gSum = 0, bSum = 0, aSum = 0,
+				count = (1 + radius * 2) * (1 + radius * 2);
+			for (int dy = -radius; dy <= radius; dy++) {
+				int ny = y + dy;
+				if (ny < 0) ny = 0;
+				if (ny >= height) ny = height - 1;
+				auto* row = reinterpret_cast<const QRgb*>(data + qsizetype(ny) * stride);
+				for (int dx = -radius; dx <= radius; dx++) {
+					int nx = x + dx;
+					if (nx < 0) nx = 0;
+					if (nx >= width) nx = width - 1;
+					rSum += qRed(row[nx]);
+					gSum += qGreen(row[nx]);
+					bSum += qBlue(row[nx]);
+					aSum += qAlpha(row[nx]);
+				}
+			}
+			buffer[y * width + x] = qRgba(rSum / count, gSum / count, bSum / count, aSum / count);
+		}
+	}
+	auto imageData = result.bits();
+	memcpy(imageData, buffer.data(), buffer.size() * sizeof(QRgb));
 	return result;
 }
 

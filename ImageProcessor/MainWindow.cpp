@@ -14,6 +14,7 @@
 #include <QtWidgets/QPushButton>
 #include <QtWidgets/QStatusBar>
 #include <QtWidgets/QVBoxLayout>
+#include <QtWidgets/QInputDialog>
 #include <QtCore/QDir>
 #include <QtCore/QFile>
 #include <QtCore/QTextStream>
@@ -126,6 +127,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	inGrayShades->setEnabled(false);
 	inGrayShades->setCheckable(true);
 
+	blurButton = new QPushButton(tr("Размытие"), central);
+	connect(blurButton, &QPushButton::clicked, this, &MainWindow::blurImage);
+	blurButton->setEnabled(false);
+	blurButton->setCheckable(true);
+
 	auto* testButton = new QPushButton(tr("Тест"), central);
 	connect(testButton, &QPushButton::clicked, this, &MainWindow::test);
 
@@ -133,6 +139,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	buttons->addWidget(benchmarkButton);
 	buttons->addWidget(inGrayShades);
 	buttons->addWidget(saveButton);
+	buttons->addWidget(blurButton);
 	buttons->addWidget(testButton);
 	buttons->addStretch();
     layout->addLayout(buttons);
@@ -200,22 +207,29 @@ void MainWindow::openImage()
 		brightnessSlider->setEnabled(true);
 		benchmarkButton->setEnabled(true);
 		inGrayShades->setEnabled(true);
+		blurButton->setEnabled(true);
 	}
 
 	{
 		const QSignalBlocker brightnessBlocker(brightnessSlider);
 		const QSignalBlocker grayBlocker(inGrayShades);
+		const QSignalBlocker blurBlocker(blurButton);
 
 		brightnessSlider->setValue(0);
 		brightnessValue->setText("0");
 		inGrayShades->setChecked(false);
+		blurButton->setChecked(false);
 	}
 
 	settings.brightnessOffset = 0;
 	settings.grayEnabled = false;
+	settings.blurEnabled = false;
 
 	preview->setImage(image);
-	histogramWidget->setHistogram(ImageProcessor::calculateHistogramm(image));
+	if(settings.threads != 1)
+		histogramWidget->setHistogram(ImageProcessor::calculateHistogrammParallel(image, settings.threads));
+	else 
+		histogramWidget->setHistogram(ImageProcessor::calculateHistogramm(image));
 }
 
 void MainWindow::saveCopy()
@@ -242,7 +256,6 @@ void MainWindow::onBrightnessChanged(int value)
 {
 	brightnessValue->setText(QString::number(value));
 	settings.brightnessOffset = value;
-	settings.brightnessChanged = true;
 	ApplyChanges();
 }
 
@@ -299,26 +312,50 @@ void MainWindow::toGraySpectrum() {
 	ApplyChanges();
 }
 
+void MainWindow::blurImage() {
+	settings.blurEnabled = blurButton->isChecked();
+	if (settings.blurEnabled) {
+		bool accepted = false;
+
+		int radius = QInputDialog::getInt(this, tr("Размытие"), tr("Радиус:"), settings.blurRadius, 1, 31, 1, &accepted);
+		if(accepted) {
+			settings.blurRadius = radius;
+		} else {
+			blurButton->setChecked(false);
+			settings.blurEnabled = false;
+			return;
+		}
+	}
+	ApplyChanges();	
+}
+
 void MainWindow::ApplyChanges() {
 	if (original.isNull()) return;
 	QImage image = original;
+
 	if (settings.threads != 1) {
-		if (settings.brightnessChanged) {
+		if (settings.blurEnabled) {
+			image = ImageProcessor::blurImageParallel(image, settings.blurRadius, settings.threads);
+		}
+		if (settings.brightnessOffset != 0) {
 			image = ImageProcessor::adjustBrightnessParallel(image, settings.brightnessOffset, settings.threads);
 		}
 		if (settings.grayEnabled) {
 			image = ImageProcessor::inGrayShadesParallel(image, settings.threads);
 		}
+		histogramWidget->setHistogram(ImageProcessor::calculateHistogrammParallel(image, settings.threads));
 	} 
 	else {
-		if (settings.brightnessChanged) {
+		if(settings.blurEnabled) {
+			image = ImageProcessor::blurImage(image, settings.blurRadius);
+		}
+		if (settings.brightnessOffset != 0) {
 			image = ImageProcessor::adjustBrightnessRows(image, settings.brightnessOffset);
 		}
 		if (settings.grayEnabled) {
 			image = ImageProcessor::inGrayShades(image);
 		}
+		histogramWidget->setHistogram(ImageProcessor::calculateHistogramm(image));
 	}
-	settings.brightnessChanged = false;
 	preview->setImage(image);
-	histogramWidget->setHistogram(ImageProcessor::calculateHistogramm(image));
 }
