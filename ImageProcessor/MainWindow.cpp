@@ -27,13 +27,24 @@
 #include <numeric>
 
 void MainWindow::test() {
-	std::array<std::uint32_t, 256> histogram = ImageProcessor::calculateHistogramm(original);
-	std::array<std::uint32_t, 256> histogramPar = ImageProcessor::calculateHistogrammParallel(original, settings.threads);
-	unsigned long long sum = std::accumulate(histogram.begin(), histogram.end(), 0ULL);
-	unsigned long long sumPar = std::accumulate(histogramPar.begin(), histogramPar.end(), 0ULL);
-	unsigned long long pixels = static_cast<unsigned long long>(original.width()) * static_cast<unsigned long long>(original.height());
-	QMessageBox::information(this, tr("Гистограмма"), tr("Сумма гистограмм: %1 и %2, кол-во пикселей в картине: %3")
-		.arg(sum).arg(sumPar).arg(pixels));
+	double start, end, sum1 = 0., sum2 = 0.;
+	int tries = 10;
+	QImage image;
+	for(int i = 0; i < tries; i++) {
+		start = omp_get_wtime();
+		image = ImageProcessor::blurImageParallel(original, 5, 8);
+		end = omp_get_wtime();
+		sum1 += end - start;
+		preview->setImage(image);
+		start = omp_get_wtime();
+		image = ImageProcessor::blurImageRowsParallel(original, 5, 8);
+		end = omp_get_wtime();
+		sum2 += end - start;
+		preview->setImage(image);
+	}
+	sum1 *= 1000; sum2 *= 1000;
+	sum1 /= static_cast<double>(tries); sum2 /= static_cast<double>(tries);
+	QMessageBox::information(this, tr("Тест"), tr("Среднее время размытия 1го способа: %1 мс\nСреднее время размытия 2го способа: %2 мс").arg(sum1, 0, 'f', 6).arg(sum2, 0, 'f', 6));
 }
 
 HistogramWidget::HistogramWidget(QWidget* parent) : QWidget(parent)
@@ -335,7 +346,7 @@ void MainWindow::ApplyChanges() {
 
 	if (settings.threads != 1) {
 		if (settings.blurEnabled) {
-			image = ImageProcessor::blurImageParallel(image, settings.blurRadius, settings.threads);
+			image = ImageProcessor::blurImageRowsParallel(image, settings.blurRadius, settings.threads);
 		}
 		if (settings.brightnessOffset != 0) {
 			image = ImageProcessor::adjustBrightnessParallel(image, settings.brightnessOffset, settings.threads);
@@ -347,7 +358,7 @@ void MainWindow::ApplyChanges() {
 	} 
 	else {
 		if(settings.blurEnabled) {
-			image = ImageProcessor::blurImage(image, settings.blurRadius);
+			image = ImageProcessor::blurImageRows(image, settings.blurRadius);
 		}
 		if (settings.brightnessOffset != 0) {
 			image = ImageProcessor::adjustBrightnessRows(image, settings.brightnessOffset);

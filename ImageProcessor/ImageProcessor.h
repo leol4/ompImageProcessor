@@ -18,6 +18,10 @@ public:
 
 	static QImage blurImageParallel(const QImage& source, int radius, int threads);
 
+	static QImage blurImageRows(const QImage& source, int radius);
+
+	static QImage blurImageRowsParallel(const QImage& source, int radius, int threads);
+
 	static std::array<std::uint32_t, 256> calculateHistogramm(const QImage& source);
 
 	static std::array<std::uint32_t, 256> calculateHistogrammParallel(const QImage& source, int threads);

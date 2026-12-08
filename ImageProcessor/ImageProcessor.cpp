@@ -158,6 +158,143 @@ QImage ImageProcessor::blurImageParallel(const QImage& source, int radius, int t
 	return result;
 }
 
+struct CustomPixel
+{
+	int R = 0;
+	int G = 0;
+	int B = 0;
+	int A = 0;
+	CustomPixel() = default;
+	CustomPixel(int r, int g, int b, int a) : R(r), G(g), B(b), A(a) {}
+};
+
+QImage ImageProcessor::blurImageRows(const QImage& source, int radius) {
+	if (radius <= 0) return source;
+	QImage result = source.convertToFormat(QImage::Format_ARGB32);
+	auto* data = result.constBits();
+	const auto stride = result.bytesPerLine();
+	const int width = result.width();
+	const int height = result.height();
+	const int count = (radius * 2 + 1) * (radius * 2 + 1);
+	const int addition = count / 2;
+	std::vector<CustomPixel> rows(width * height);
+	std::vector<QRgb> buffer(width * height);
+	for (int y = 0; y < height; y++) {
+		auto* row = reinterpret_cast<const QRgb*>(data + qsizetype(y) * stride);
+		for (int x = 0; x < width; x++) {
+			int rSum = 0, gSum = 0, bSum = 0, aSum = 0;
+			for (int dx = -radius; dx <= radius; dx++) {
+				int nx = x + dx;
+				if (nx < 0) nx = 0;
+				if (nx >= width) nx = width - 1;
+				rSum += qRed(row[nx]);
+				gSum += qGreen(row[nx]);
+				bSum += qBlue(row[nx]);
+				aSum += qAlpha(row[nx]);
+			}
+			rows[y * width + x] = CustomPixel(rSum, gSum, bSum, aSum);
+		}
+	}
+	auto* outputData = result.bits();
+
+	std::vector<CustomPixel> rowSums(width);
+	for (int dy = -radius - 1; dy < radius; dy++)
+		for (int x = 0; x < width; x++) {
+			int ny = dy;
+			if (ny < 0) ny = 0;
+			if (ny >= height) ny = height - 1;
+			rowSums[x].R += rows[ny * width + x].R;
+			rowSums[x].G += rows[ny * width + x].G;
+			rowSums[x].B += rows[ny * width + x].B;
+			rowSums[x].A += rows[ny * width + x].A;
+		}
+
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			int dy = y - radius - 1;
+			if (dy < 0) dy = 0;
+			rowSums[x].R -= rows[dy * width + x].R;
+			rowSums[x].G -= rows[dy * width + x].G;
+			rowSums[x].B -= rows[dy * width + x].B;
+			rowSums[x].A -= rows[dy * width + x].A;
+			dy = y + radius;
+			if (dy >= height) dy = height - 1;
+			rowSums[x].R += rows[dy * width + x].R;
+			rowSums[x].G += rows[dy * width + x].G;
+			rowSums[x].B += rows[dy * width + x].B;
+			rowSums[x].A += rows[dy * width + x].A;
+			buffer[y * width + x] = qRgba((rowSums[x].R + addition) / count, (rowSums[x].G + addition) / count,
+				(rowSums[x].B + addition) / count, (rowSums[x].A + addition) / count);
+		}
+	}
+	memcpy(outputData, buffer.data(), buffer.size() * sizeof(QRgb));
+	return result;
+}
+
+QImage ImageProcessor::blurImageRowsParallel(const QImage& source, int radius, int threads) {
+	if (radius <= 0) return source;
+	QImage result = source.convertToFormat(QImage::Format_ARGB32);
+	auto* data = result.constBits();
+	const auto stride = result.bytesPerLine();
+	const int width = result.width();
+	const int height = result.height();
+	const int count = (radius * 2 + 1) * (radius * 2 + 1);
+	const int addition = count / 2;
+	std::vector<CustomPixel> rows(width * height);
+	std::vector<QRgb> buffer(width * height);
+#pragma omp parallel for num_threads(threads) shared(rows)
+	for (int y = 0; y < height; y++) {
+		auto* row = reinterpret_cast<const QRgb*>(data + qsizetype(y) * stride);
+		for (int x = 0; x < width; x++) {
+			int rSum = 0, gSum = 0, bSum = 0, aSum = 0;
+			for (int dx = -radius; dx <= radius; dx++) {
+				int nx = x + dx;
+				if (nx < 0) nx = 0;
+				if (nx >= width) nx = width - 1;
+				rSum += qRed(row[nx]);
+				gSum += qGreen(row[nx]);
+				bSum += qBlue(row[nx]);
+				aSum += qAlpha(row[nx]);
+			}
+			rows[y * width + x] = CustomPixel(rSum, gSum, bSum, aSum);
+		}
+	}
+
+	auto* outputData = result.bits();
+	std::vector<CustomPixel> rowSums(width);
+	for (int dy = -radius - 1; dy < radius; dy++)
+		for (int x = 0; x < width; x++) {
+			int ny = dy;
+			if (ny < 0) ny = 0;
+			if (ny >= height) ny = height - 1;
+			rowSums[x].R += rows[ny * width + x].R;
+			rowSums[x].G += rows[ny * width + x].G;
+			rowSums[x].B += rows[ny * width + x].B;
+			rowSums[x].A += rows[ny * width + x].A;
+		}
+
+#pragma omp parallel for num_threads(threads) shared(rows, buffer)
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			int dy = y - radius - 1;
+			if (dy < 0) dy = 0;
+			rowSums[x].R -= rows[dy * width + x].R;
+			rowSums[x].G -= rows[dy * width + x].G;
+			rowSums[x].B -= rows[dy * width + x].B;
+			rowSums[x].A -= rows[dy * width + x].A;
+			dy = y + radius;
+			if (dy >= height) dy = height - 1;
+			rowSums[x].R += rows[dy * width + x].R;
+			rowSums[x].G += rows[dy * width + x].G;
+			rowSums[x].B += rows[dy * width + x].B;
+			rowSums[x].A += rows[dy * width + x].A;
+			buffer[y * width + x] = qRgba((rowSums[x].R + addition) / count, (rowSums[x].G + addition) / count,
+				(rowSums[x].B + addition) / count, (rowSums[x].A + addition) / count);
+		}
+	}
+	return result;
+}
+
 std::array<std::uint32_t, 256> ImageProcessor::calculateHistogramm(const QImage& source) {
 	QImage image = source.convertToFormat(QImage::Format_ARGB32);
 	std::array<std::uint32_t, 256> histogram = {};
