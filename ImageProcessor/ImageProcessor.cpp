@@ -179,52 +179,65 @@ QImage ImageProcessor::blurImageRows(const QImage& source, int radius) {
 	const int addition = count / 2;
 	std::vector<CustomPixel> rows(width * height);
 	std::vector<QRgb> buffer(width * height);
+
 	for (int y = 0; y < height; y++) {
 		auto* row = reinterpret_cast<const QRgb*>(data + qsizetype(y) * stride);
+		CustomPixel sum;
+		for (int dx = -radius - 1; dx < radius; dx++) {
+			int nx = dx;
+			if (nx < 0) nx = 0;
+			if (nx >= width) nx = width - 1;
+			sum.R += qRed(row[nx]);
+			sum.G += qGreen(row[nx]);
+			sum.B += qBlue(row[nx]);
+			sum.A += qAlpha(row[nx]);
+		}
 		for (int x = 0; x < width; x++) {
-			int rSum = 0, gSum = 0, bSum = 0, aSum = 0;
-			for (int dx = -radius; dx <= radius; dx++) {
-				int nx = x + dx;
-				if (nx < 0) nx = 0;
-				if (nx >= width) nx = width - 1;
-				rSum += qRed(row[nx]);
-				gSum += qGreen(row[nx]);
-				bSum += qBlue(row[nx]);
-				aSum += qAlpha(row[nx]);
-			}
-			rows[y * width + x] = CustomPixel(rSum, gSum, bSum, aSum);
+			int dx = x - radius - 1;
+			if (dx < 0) dx = 0;
+			sum.R -= qRed(row[dx]);
+			sum.G -= qGreen(row[dx]);
+			sum.B -= qBlue(row[dx]);
+			sum.A -= qAlpha(row[dx]);
+			dx = x + radius;
+			if (dx >= width) dx = width - 1;
+			sum.R += qRed(row[dx]);
+			sum.G += qGreen(row[dx]);
+			sum.B += qBlue(row[dx]);
+			sum.A += qAlpha(row[dx]);
+			rows[y * width + x] = sum;
 		}
 	}
-	auto* outputData = result.bits();
 
-	std::vector<CustomPixel> rowSums(width);
-	for (int dy = -radius - 1; dy < radius; dy++)
-		for (int x = 0; x < width; x++) {
+	auto* outputData = result.bits();
+	for (int x = 0; x < width; x++) {
+		CustomPixel sum;
+		for (int dy = -radius - 1; dy < radius; dy++)
+		{
 			int ny = dy;
 			if (ny < 0) ny = 0;
 			if (ny >= height) ny = height - 1;
-			rowSums[x].R += rows[ny * width + x].R;
-			rowSums[x].G += rows[ny * width + x].G;
-			rowSums[x].B += rows[ny * width + x].B;
-			rowSums[x].A += rows[ny * width + x].A;
+			sum.R += rows[ny * width + x].R;
+			sum.G += rows[ny * width + x].G;
+			sum.B += rows[ny * width + x].B;
+			sum.A += rows[ny * width + x].A;
 		}
-
-	for (int y = 0; y < height; y++) {
-		for (int x = 0; x < width; x++) {
+		for (int y = 0; y < height; y++) {
 			int dy = y - radius - 1;
 			if (dy < 0) dy = 0;
-			rowSums[x].R -= rows[dy * width + x].R;
-			rowSums[x].G -= rows[dy * width + x].G;
-			rowSums[x].B -= rows[dy * width + x].B;
-			rowSums[x].A -= rows[dy * width + x].A;
+			sum.R -= rows[dy * width + x].R;
+			sum.G -= rows[dy * width + x].G;
+			sum.B -= rows[dy * width + x].B;
+			sum.A -= rows[dy * width + x].A;
 			dy = y + radius;
 			if (dy >= height) dy = height - 1;
-			rowSums[x].R += rows[dy * width + x].R;
-			rowSums[x].G += rows[dy * width + x].G;
-			rowSums[x].B += rows[dy * width + x].B;
-			rowSums[x].A += rows[dy * width + x].A;
-			buffer[y * width + x] = qRgba((rowSums[x].R + addition) / count, (rowSums[x].G + addition) / count,
-				(rowSums[x].B + addition) / count, (rowSums[x].A + addition) / count);
+			sum.R += rows[dy * width + x].R;
+			sum.G += rows[dy * width + x].G;
+			sum.B += rows[dy * width + x].B;
+			sum.A += rows[dy * width + x].A;
+			buffer[y * width + x] = qRgba((sum.R + addition) / count, (sum.G + addition) / count,
+				(sum.B + addition) / count, (sum.A + addition) / count);
+
 		}
 	}
 	memcpy(outputData, buffer.data(), buffer.size() * sizeof(QRgb));
@@ -242,56 +255,70 @@ QImage ImageProcessor::blurImageRowsParallel(const QImage& source, int radius, i
 	const int addition = count / 2;
 	std::vector<CustomPixel> rows(width * height);
 	std::vector<QRgb> buffer(width * height);
+
 #pragma omp parallel for num_threads(threads) shared(rows)
 	for (int y = 0; y < height; y++) {
 		auto* row = reinterpret_cast<const QRgb*>(data + qsizetype(y) * stride);
+		CustomPixel sum;
+		for (int dx = -radius - 1; dx < radius; dx++) {
+			int nx = dx;
+			if (nx < 0) nx = 0;
+			if (nx >= width) nx = width - 1;
+			sum.R += qRed(row[nx]);
+			sum.G += qGreen(row[nx]);
+			sum.B += qBlue(row[nx]);
+			sum.A += qAlpha(row[nx]);
+		}
 		for (int x = 0; x < width; x++) {
-			int rSum = 0, gSum = 0, bSum = 0, aSum = 0;
-			for (int dx = -radius; dx <= radius; dx++) {
-				int nx = x + dx;
-				if (nx < 0) nx = 0;
-				if (nx >= width) nx = width - 1;
-				rSum += qRed(row[nx]);
-				gSum += qGreen(row[nx]);
-				bSum += qBlue(row[nx]);
-				aSum += qAlpha(row[nx]);
-			}
-			rows[y * width + x] = CustomPixel(rSum, gSum, bSum, aSum);
+			int dx = x - radius - 1;
+			if (dx < 0) dx = 0;
+			sum.R -= qRed(row[dx]);
+			sum.G -= qGreen(row[dx]);
+			sum.B -= qBlue(row[dx]);
+			sum.A -= qAlpha(row[dx]);
+			dx = x + radius;
+			if (dx >= width) dx = width - 1;
+			sum.R += qRed(row[dx]);
+			sum.G += qGreen(row[dx]);
+			sum.B += qBlue(row[dx]);
+			sum.A += qAlpha(row[dx]);
+			rows[y * width + x] = sum;
 		}
 	}
 
 	auto* outputData = result.bits();
-	std::vector<CustomPixel> rowSums(width);
-	for (int dy = -radius - 1; dy < radius; dy++)
-		for (int x = 0; x < width; x++) {
+#pragma omp parallel for num_threads(threads) shared(rows, buffer)
+	for (int x = 0; x < width; x++) {
+		CustomPixel sum;
+		for (int dy = -radius - 1; dy < radius; dy++)
+		{
 			int ny = dy;
 			if (ny < 0) ny = 0;
 			if (ny >= height) ny = height - 1;
-			rowSums[x].R += rows[ny * width + x].R;
-			rowSums[x].G += rows[ny * width + x].G;
-			rowSums[x].B += rows[ny * width + x].B;
-			rowSums[x].A += rows[ny * width + x].A;
+			sum.R += rows[ny * width + x].R;
+			sum.G += rows[ny * width + x].G;
+			sum.B += rows[ny * width + x].B;
+			sum.A += rows[ny * width + x].A;
 		}
-
-#pragma omp parallel for num_threads(threads) shared(rows, buffer)
-	for (int y = 0; y < height; y++) {
-		for (int x = 0; x < width; x++) {
+		for (int y = 0; y < height; y++) {
 			int dy = y - radius - 1;
 			if (dy < 0) dy = 0;
-			rowSums[x].R -= rows[dy * width + x].R;
-			rowSums[x].G -= rows[dy * width + x].G;
-			rowSums[x].B -= rows[dy * width + x].B;
-			rowSums[x].A -= rows[dy * width + x].A;
+			sum.R -= rows[dy * width + x].R;
+			sum.G -= rows[dy * width + x].G;
+			sum.B -= rows[dy * width + x].B;
+			sum.A -= rows[dy * width + x].A;
 			dy = y + radius;
 			if (dy >= height) dy = height - 1;
-			rowSums[x].R += rows[dy * width + x].R;
-			rowSums[x].G += rows[dy * width + x].G;
-			rowSums[x].B += rows[dy * width + x].B;
-			rowSums[x].A += rows[dy * width + x].A;
-			buffer[y * width + x] = qRgba((rowSums[x].R + addition) / count, (rowSums[x].G + addition) / count,
-				(rowSums[x].B + addition) / count, (rowSums[x].A + addition) / count);
+			sum.R += rows[dy * width + x].R;
+			sum.G += rows[dy * width + x].G;
+			sum.B += rows[dy * width + x].B;
+			sum.A += rows[dy * width + x].A;
+			buffer[y * width + x] = qRgba((sum.R + addition) / count, (sum.G + addition) / count,
+				(sum.B + addition) / count, (sum.A + addition) / count);
+
 		}
 	}
+	memcpy(outputData, buffer.data(), buffer.size() * sizeof(QRgb));
 	return result;
 }
 
