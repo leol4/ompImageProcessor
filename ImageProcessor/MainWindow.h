@@ -1,7 +1,17 @@
 #pragma once
 
 #include <QtWidgets/QMainWindow>
+#include <QtWidgets/QDialog>
+#include <QtWidgets/QWidget>
+#include <QtWidgets/QPushButton>
+#include <QtWidgets/QComboBox>
+#include <QtWidgets/QSpinBox>
+#include <QtWidgets/QSlider>
+#include <QtWidgets/QLabel>
 #include <QtGui/QImage>
+#include <QtGui/QPainter>
+#include <QtCore/QFile>
+#include <array>
 
 class QSlider;
 class QLabel;
@@ -36,7 +46,23 @@ private:
 	QImage image;
 };
 
-class QPushButton;
+class ConvolutionDialog : public QDialog
+{
+public:
+    explicit ConvolutionDialog(QWidget* parent = nullptr);
+
+	int getWidth() const { return width; }
+	int getDivisor() const { return divisorInput->value(); }
+    const std::vector<int> getKernel() const;
+private:
+    void updateActiveCells();
+
+	int width, height;
+    QComboBox* widthSelector;
+    QComboBox* heightSelector;
+    QSpinBox* divisorInput;
+    std::array<QSpinBox*, 81> cells = {};
+};
 
 struct ProjectSettings
 {
@@ -60,6 +86,7 @@ private:
 	void startBenchmark();
     void toGraySpectrum();
 	void blurImage();
+	void convolutionFilter();
 
 	void test();
 
@@ -67,11 +94,13 @@ private:
 
     ImagePreview* preview;
     HistogramWidget* histogramWidget;
+	ConvolutionDialog* convolutionDialog = nullptr;
 
     QPushButton * saveButton, 
                 * benchmarkButton,
                 * inGrayShades,
-                * blurButton;
+                * blurButton,
+                * convolutionButton;
     QString sourcePath;
     QSlider * brightnessSlider,
             * threadsSlider;

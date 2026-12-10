@@ -2,6 +2,7 @@
 #include <QtGui/QImage>
 #include <array>
 #include <cstdint>
+#include <vector>
 
 class ImageProcessor
 {
@@ -21,6 +22,10 @@ public:
 	static QImage blurImageRows(const QImage& source, int radius);
 
 	static QImage blurImageRowsParallel(const QImage& source, int radius, int threads);
+
+	static QImage convolutionFilter(const QImage& sourse, const std::vector<int>& kernel, int kernelSize, int divisor);
+
+	static QImage convolutionFilterParallel(const QImage& sourse, const std::vector<int>& kernel, int kernelSize, int divisor, int threads);
 
 	static std::array<std::uint32_t, 256> calculateHistogramm(const QImage& source);
 

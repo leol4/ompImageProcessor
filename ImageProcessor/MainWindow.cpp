@@ -28,24 +28,16 @@
 
 void MainWindow::test() {
 	double start, end, sum1 = 0., sum2 = 0.;
-	int tries = 10;
-	QImage image;
-	for(int i = 0; i < tries; i++) {
-		start = omp_get_wtime();
-		image = ImageProcessor::blurImageParallel(original, 5, 8);
-		end = omp_get_wtime();
-		sum1 += end - start;
-		preview->setImage(image);
-		start = omp_get_wtime();
-		image = ImageProcessor::blurImageRowsParallel(original, 5, 8);
-		end = omp_get_wtime();
-		sum2 += end - start;
-		preview->setImage(image);
-	}
-	sum1 *= 1000; sum2 *= 1000;
-	sum1 /= static_cast<double>(tries); sum2 /= static_cast<double>(tries);
-	QMessageBox::information(this, tr("Тест"), tr("Среднее время размытия 1го способа: %1 мс\nСреднее время размытия 2го способа: %2 мс").arg(sum1, 0, 'f', 6).arg(sum2, 0, 'f', 6));
+	std::vector<int> kernel ={
+		1, 1, 1, 
+		0, 0, 0, 
+		-1, -1, -1 
+	};
+	QImage image = ImageProcessor::convolutionFilter(original, kernel, 3, 1);
+	QImage image2 = ImageProcessor::convolutionFilterParallel(original, kernel, 3, 1, 4);
+	QMessageBox::information(this, tr("Test"), tr("Images are equal: %1").arg(image == image2));
 }
+	
 
 HistogramWidget::HistogramWidget(QWidget* parent) : QWidget(parent)
 {
@@ -111,6 +103,87 @@ void ImagePreview::setImage(const QImage& image)
 
 const QImage& ImagePreview::getImage() const { return image; }
 
+ConvolutionDialog::ConvolutionDialog(QWidget* parent) : QDialog(parent)
+{
+	setWindowTitle(tr("Фильтр свертки"));
+	setModal(true);
+	setMinimumSize(400, 300);
+	auto* layout = new QVBoxLayout(this);
+	auto* gridLayout = new QGridLayout();
+	gridLayout->setSpacing(4);
+
+	widthSelector = new QComboBox(this);
+	widthSelector->addItems({"1", "3", "5", "7", "9"});
+	widthSelector->setCurrentIndex(1);
+	width = 3;
+	connect(widthSelector, &QComboBox::currentTextChanged, this, &ConvolutionDialog::updateActiveCells);
+	heightSelector = new QComboBox(this);
+	heightSelector->addItems({ "1", "3", "5", "7", "9"});
+	heightSelector->setCurrentIndex(1);
+	height = 3;
+	connect(heightSelector, &QComboBox::currentTextChanged, this, &ConvolutionDialog::updateActiveCells);
+
+	for (int i = 0; i < 81; i++) {
+		cells[i] = new QSpinBox(this);
+		cells[i]->setRange(-1000, 1000);
+		cells[i]->setValue(0);
+		cells[i]->setEnabled(false);
+		gridLayout->addWidget(cells[i], i / 9, i % 9);
+	}
+	cells[4 * 9 + 4]->setValue(1);
+	layout->addWidget(new QLabel(tr("Ширина:"), this));
+	layout->addWidget(widthSelector);
+	layout->addWidget(new QLabel(tr("Высота:"), this));
+	layout->addWidget(heightSelector);
+	layout->addLayout(gridLayout);
+
+	divisorInput = new QSpinBox(this);
+	divisorInput->setRange(1, 100000);
+	divisorInput->setValue(1);
+
+	auto* divisorRow = new QHBoxLayout();
+	divisorRow->addWidget(new QLabel(tr("Делитель:"), this));
+	divisorRow->addWidget(divisorInput);
+	layout->addLayout(divisorRow);
+
+	auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
+
+	connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
+	connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
+	layout->addWidget(buttonBox);
+
+	updateActiveCells();
+}
+
+void ConvolutionDialog::updateActiveCells()
+{
+	for(int i = 0; i < 81; i++) {
+		cells[i]->setEnabled(false);
+	}
+
+	width = widthSelector->currentText().toInt();
+	height = heightSelector->currentText().toInt();
+	int halfW = width / 2, halfH = height / 2;
+
+	for(int posy = 4 - halfH; posy <= 4 + halfH; posy++) {
+		for(int posx = 4 - halfW; posx <= 4 + halfW; posx++) {
+			cells[posy * 9 + posx]->setEnabled(true);
+		}
+	}
+}
+
+const std::vector<int> ConvolutionDialog::getKernel() const
+{
+	std::vector<int> kernel(width * height);
+	int halfW = width / 2, halfH = height / 2;
+	for(int posy = 4 - halfH; posy <= 4 + halfH; posy++) {
+		for(int posx = 4 - halfW; posx <= 4 + halfW; posx++) {
+			kernel[(posy - (4 - halfH)) * width + (posx - (4 - halfW))] = cells[posy * 9 + posx]->value();
+		}
+	}
+	return kernel;
+}
+
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 {
     setWindowTitle("Редактор фото");
@@ -143,6 +216,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	blurButton->setEnabled(false);
 	blurButton->setCheckable(true);
 
+	convolutionButton = new QPushButton(tr("Фильтр"), central);
+	connect(convolutionButton, &QPushButton::clicked, this, &MainWindow::convolutionFilter);
+	convolutionButton->setEnabled(false);
+		
 	auto* testButton = new QPushButton(tr("Тест"), central);
 	connect(testButton, &QPushButton::clicked, this, &MainWindow::test);
 
@@ -151,6 +228,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent)
 	buttons->addWidget(inGrayShades);
 	buttons->addWidget(saveButton);
 	buttons->addWidget(blurButton);
+	buttons->addWidget(convolutionButton);
 	buttons->addWidget(testButton);
 	buttons->addStretch();
     layout->addLayout(buttons);
@@ -219,6 +297,7 @@ void MainWindow::openImage()
 		benchmarkButton->setEnabled(true);
 		inGrayShades->setEnabled(true);
 		blurButton->setEnabled(true);
+		convolutionButton->setEnabled(true);
 	}
 
 	{
@@ -338,6 +417,26 @@ void MainWindow::blurImage() {
 		}
 	}
 	ApplyChanges();	
+}
+
+void MainWindow::convolutionFilter() {
+	if (original.isNull()) return;
+	if (!convolutionDialog) {
+		convolutionDialog = new ConvolutionDialog(this);
+	}
+	
+	const int result = convolutionDialog->exec();
+
+	if (result != QDialog::Accepted) return;
+
+	const std::vector<int> kernel = convolutionDialog->getKernel();
+	const int width = convolutionDialog->getWidth();
+	const int divisor = convolutionDialog->getDivisor();
+
+	QImage image;
+	if(settings.threads == 1) image = ImageProcessor::convolutionFilter(original, kernel, width, divisor);
+	else image = ImageProcessor::convolutionFilterParallel(original, kernel, width, divisor, settings.threads);
+	preview->setImage(image);
 }
 
 void MainWindow::ApplyChanges() {

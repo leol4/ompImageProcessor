@@ -4,6 +4,8 @@
 #include <vector>
 #include <algorithm>
 #include <cstdint>
+#include <array>
+#include <cmath>
 
 QImage ImageProcessor::adjustBrightnessRows(const QImage& source, int offset){
 	QImage result = source.convertToFormat(QImage::Format_ARGB32);
@@ -246,6 +248,7 @@ QImage ImageProcessor::blurImageRows(const QImage& source, int radius) {
 
 QImage ImageProcessor::blurImageRowsParallel(const QImage& source, int radius, int threads) {
 	if (radius <= 0) return source;
+	if (threads <= 0) threads = 1;
 	QImage result = source.convertToFormat(QImage::Format_ARGB32);
 	auto* data = result.constBits();
 	const auto stride = result.bytesPerLine();
@@ -318,6 +321,108 @@ QImage ImageProcessor::blurImageRowsParallel(const QImage& source, int radius, i
 
 		}
 	}
+	memcpy(outputData, buffer.data(), buffer.size() * sizeof(QRgb));
+	return result;
+}
+
+QImage ImageProcessor::convolutionFilter(const QImage& source, const std::vector<int>& kernel, int kernelWidth, int divisor) {
+	if (kernelWidth <= 0 || kernel.empty() || (kernelWidth & 1) == 0) return source;
+	if (kernel.size() % kernelWidth != 0) return source;
+	if (divisor == 0) return source;
+	int kernelHeight = kernel.size() / kernelWidth;
+	if (kernelHeight == 0 || (kernelHeight & 1) == 0) return source;
+
+	QImage result = source.convertToFormat(QImage::Format_ARGB32);
+	auto* data = result.constBits();
+	const auto stride = result.bytesPerLine();
+	const int width = result.width();
+	const int height = result.height();
+	int radiusX = kernelWidth / 2,
+		radiusY = kernelHeight / 2;
+	std::vector<QRgb> buffer(width * height);
+
+	auto toChannel = [divisor](long long sum) {
+		double value = static_cast<double>(sum) / divisor;
+		value = std::clamp(value, 0.0, 255.0);
+		return static_cast<int>(std::lround(value));
+		};
+
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			long long rSum = 0, gSum = 0, bSum = 0;
+			int alpha = qAlpha(reinterpret_cast<const QRgb*>(data + qsizetype(y) * stride)[x]);
+			for (int dy = -radiusY; dy <= radiusY; dy++) {
+				int ny = y + dy;
+				if (ny < 0) ny = 0;
+				if (ny >= height) ny = height - 1;
+				auto* row = reinterpret_cast<const QRgb*>(data + qsizetype(ny) * stride);
+				for (int dx = -radiusX; dx <= radiusX; dx++) {
+					int nx = x + dx;
+					if (nx < 0) nx = 0;
+					if (nx >= width) nx = width - 1;
+					int kernelValue = kernel[(dy + radiusY) * kernelWidth + (dx + radiusX)];
+					rSum += kernelValue * qRed(row[nx]);
+					gSum += kernelValue * qGreen(row[nx]);
+					bSum += kernelValue * qBlue(row[nx]);
+				}
+			}
+			buffer[y * width + x] = qRgba(toChannel(rSum), toChannel(gSum), toChannel(bSum), alpha);
+		}
+	}
+
+	auto* outputData = result.bits();
+	memcpy(outputData, buffer.data(), buffer.size() * sizeof(QRgb));
+	return result;
+}
+
+QImage ImageProcessor::convolutionFilterParallel(const QImage& source, const std::vector<int>& kernel, int kernelWidth, int divisor, int threads) {
+	if (kernelWidth <= 0 || kernel.empty() || (kernelWidth & 1) == 0) return source;
+	if (kernel.size() % kernelWidth != 0) return source;
+	if (divisor == 0) return source;
+	int kernelHeight = kernel.size() / kernelWidth;
+	if (kernelHeight == 0 || (kernelHeight & 1) == 0) return source;
+	if (threads <= 0) threads = 1;
+
+	QImage result = source.convertToFormat(QImage::Format_ARGB32);
+	auto* data = result.constBits();
+	const auto stride = result.bytesPerLine();
+	const int width = result.width();
+	const int height = result.height();
+	int radiusX = kernelWidth / 2,
+		radiusY = kernelHeight / 2;
+	std::vector<QRgb> buffer(width * height);
+
+	auto toChannel = [divisor](long long sum) {
+		double value = static_cast<double>(sum) / divisor;
+		value = std::clamp(value, 0.0, 255.0);
+		return static_cast<int>(std::lround(value));
+		};
+
+#pragma omp parallel for schedule(static) num_threads(threads) shared(buffer)
+	for (int y = 0; y < height; y++) {
+		for (int x = 0; x < width; x++) {
+			long long rSum = 0, gSum = 0, bSum = 0;
+			int alpha = qAlpha(reinterpret_cast<const QRgb*>(data + qsizetype(y) * stride)[x]);
+			for (int dy = -radiusY; dy <= radiusY; dy++) {
+				int ny = y + dy;
+				if (ny < 0) ny = 0;
+				if (ny >= height) ny = height - 1;
+				auto* row = reinterpret_cast<const QRgb*>(data + qsizetype(ny) * stride);
+				for (int dx = -radiusX; dx <= radiusX; dx++) {
+					int nx = x + dx;
+					if (nx < 0) nx = 0;
+					if (nx >= width) nx = width - 1;
+					int kernelValue = kernel[(dy + radiusY) * kernelWidth + (dx + radiusX)];
+					rSum += kernelValue * qRed(row[nx]);
+					gSum += kernelValue * qGreen(row[nx]);
+					bSum += kernelValue * qBlue(row[nx]);
+				}
+			}
+			buffer[y * width + x] = qRgba(toChannel(rSum), toChannel(gSum), toChannel(bSum), alpha);
+		}
+	}
+
+	auto* outputData = result.bits();
 	memcpy(outputData, buffer.data(), buffer.size() * sizeof(QRgb));
 	return result;
 }
